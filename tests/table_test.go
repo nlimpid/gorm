@@ -92,6 +92,11 @@ func TestTable(t *testing.T) {
 	}
 
 	AssertEqual(t, r.Statement.Vars, []interface{}{2, 4, 1, 3})
+
+	r = dryDB.Table("(SELECT id, 'active' AS state, deleted_at FROM users) AS u").Find(&User{}).Statement
+	if !regexp.MustCompile("SELECT \\* FROM \\(SELECT id, 'active' AS state, deleted_at FROM users\\) AS u WHERE .u.\\..deleted_at. IS NULL").MatchString(r.Statement.SQL.String()) {
+		t.Errorf("Table with inline subquery column alias, got %v", r.Statement.SQL.String())
+	}
 }
 
 func TestTableWithAllFields(t *testing.T) {

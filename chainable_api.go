@@ -57,6 +57,60 @@ func (db *DB) Clauses(conds ...clause.Expression) (tx *DB) {
 
 var tableRegexp = regexp.MustCompile(`(?i)(?:.+? AS (\w+)\s*(?:$|,)|^\w+\s+(\w+)$)`)
 
+func skipQuoted(s string, start int) int {
+	quote := s[start]
+	for i := start + 1; i < len(s); i++ {
+		if s[i] == quote {
+			if i+1 < len(s) && s[i+1] == quote {
+				i++
+				continue
+			}
+			return i
+		}
+	}
+	return len(s) - 1
+}
+
+func skipParenthesized(s string, start int) int {
+	depth := 1
+	for i := start + 1; i < len(s); i++ {
+		switch s[i] {
+		case '\'', '"', '`':
+			i = skipQuoted(s, i)
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return len(s) - 1
+}
+
+func stripParenthesized(s string) string {
+	if !strings.ContainsRune(s, '(') {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\'', '"', '`':
+			end := skipQuoted(s, i)
+			b.WriteString(s[i : end+1])
+			i = end
+		case '(':
+			b.WriteString("()")
+			i = skipParenthesized(s, i)
+		default:
+			b.WriteByte(s[i])
+		}
+	}
+	return b.String()
+}
+
 // Table specify the table you would like to run db operations
 //
 //	// Get a user
@@ -65,7 +119,7 @@ func (db *DB) Table(name string, args ...interface{}) (tx *DB) {
 	tx = db.getInstance()
 	if strings.Contains(name, " ") || strings.Contains(name, "`") || len(args) > 0 {
 		tx.Statement.TableExpr = &clause.Expr{SQL: name, Vars: args}
-		if results := tableRegexp.FindStringSubmatch(name); len(results) == 3 {
+		if results := tableRegexp.FindStringSubmatch(stripParenthesized(name)); len(results) == 3 {
 			if results[1] != "" {
 				tx.Statement.Table = results[1]
 			} else {
